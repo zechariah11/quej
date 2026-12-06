@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
@@ -9,6 +11,8 @@ from starlette.responses import JSONResponse, Response
 from ..config import Settings
 from . import tokens
 from .auth import csrf_cookie_name, session_cookie_name, set_csrf_cookie
+
+log = logging.getLogger(__name__)
 
 _UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -65,6 +69,10 @@ class SecurityMiddleware(BaseHTTPMiddleware):
             return None
         origin = request.headers.get("origin")
         if origin and origin.rstrip("/") not in self.settings.allowed_origins:
+            log.warning(
+                "Blocked a write from origin %r. If that is where you open the app, set QUEJ_PUBLIC_ORIGIN to it.",
+                origin[:100],
+            )
             return "Cross-origin request blocked."
         cookie = request.cookies.get(csrf_cookie_name(self.settings))
         header = request.headers.get("x-csrf-token")

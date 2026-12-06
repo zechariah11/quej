@@ -264,3 +264,26 @@ def test_exhibition_caption():
     assert r["price"]["amount_krw"] == 5000
     assert r["title"]["value"] == "종이와 빛"
     assert r["venue"]["name"] == "서촌 갤러리"
+
+
+# ---- titles and venues keep what people wrote -------------------------------------------------
+
+
+def test_title_keeps_the_posters_dashes():
+    ext = k.read_text("빛의 그물 — 김하늘 개인전\n2026.12.01 – 12.20", REF)
+    assert ext["title"]["value"] == "빛의 그물 — 김하늘 개인전"
+
+
+def test_venue_drops_a_neighbourhood_bracket():
+    ext = k.read_text("공연 안내\n2026.12.11(금) 8PM\n📍 롤링홀 (홍대)", REF)
+    assert ext["venue"]["name"] == "롤링홀"
+    assert ext["venue"]["area"] == "홍대"
+
+
+def test_place_post_is_named_after_its_title():
+    ext = k.read_text("바이닐 하우스 연남 🎶\nLP 바 · 신청곡 받아요\n매일 19:00 - 02:00 / 월요일 휴무", REF)
+    assert ext["kind"] == "place"
+    assert ext["place_category"] == "lp_bar"
+    assert ext["venue"]["name"] == "바이닐 하우스 연남"
+    ext = k.read_text("서촌 카페 온도 — 창가 자리 사진 맛집 📸\n11:00~21:00 연중무휴", REF)
+    assert ext["venue"]["name"] == "서촌 카페 온도"

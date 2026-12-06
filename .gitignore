@@ -21,3 +21,4 @@ server/data/
 eval/cases/private/
 
 .DS_Store
+web/tsconfig.tsbuildinfo

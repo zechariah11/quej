@@ -89,7 +89,7 @@ def _mount_spa(app: FastAPI, root: Path) -> None:
         log.warning("static_dir %s has no index.html; the web app will not be served", root)
         return
 
-    @app.get("/{path:path}", include_in_schema=False)
+    @app.api_route("/{path:path}", methods=["GET", "HEAD"], include_in_schema=False)
     def spa(path: str, request: Request) -> Response:
         if path:
             candidate = (root / path).resolve()

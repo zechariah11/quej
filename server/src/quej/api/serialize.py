@@ -24,7 +24,18 @@ FOOD_PLACES = {"cafe", "bar", "restaurant", "bookstore"}
 DAY_CODES = {"out": "-", "closed": "c", "open": "o", "session": "s", "unknown": "?"}
 
 
+MUSIC_WORDS = ("lp", "vinyl", "바이닐", "레코드", "record", "재즈", "jazz", "listening", "음감", "dj", "funk", "펑크",
+               "공연", "live", "인디", "indie", "k-pop", "케이팝", "앨범", "album")  # fmt: skip
+ART_WORDS = ("전시", "exhibition", "갤러리", "gallery", "미술", "art", "작가", "개인전", "사진전")
+PHOTO_WORDS = ("사진 맛집", "포토", "photo", "뷰맛집", "야경", "📸")
+
+
+def _has(text: str, words: tuple[str, ...]) -> bool:
+    return any(w in text for w in words)
+
+
 def lane(intention: Intention) -> str:
+    """The colour family a card wears: music, art, photo, food or other."""
     h, p = intention.happening, intention.place
     kind = h.kind if h else None
     cat = p.category if p else (h.place.category if h and h.place else None)
@@ -34,10 +45,15 @@ def lane(intention: Intention) -> str:
         return "art"
     if cat == "photo_spot" or intention.photo_intent:
         return "photo"
-    if kind is None and cat in FOOD_PLACES:
-        return "food"
-    if kind == "popup" and cat in MUSIC_PLACES:
+    words = " ".join([intention.title, *(h.tags if h else [])]).lower()
+    if cat in MUSIC_PLACES or _has(words, MUSIC_WORDS):
         return "music"
+    if _has(words, ART_WORDS):
+        return "art"
+    if _has(words, PHOTO_WORDS):
+        return "photo"
+    if cat in FOOD_PLACES:
+        return "food"
     return "other"
 
 

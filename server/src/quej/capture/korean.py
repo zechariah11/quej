@@ -24,11 +24,15 @@ MONTH_EN = {
 _DASHES = dict.fromkeys(map(ord, "–—―‐‑−〜∼～"), "~")
 
 
-def normalize(text: str) -> str:
+def tidy(text: str) -> str:
+    """NFKC and line endings only: what people see, keeping their dashes."""
     text = unicodedata.normalize("NFKC", text or "")
-    text = text.translate(_DASHES)
-    text = text.replace("​", "").replace("\r\n", "\n").replace("\r", "\n")
-    return text
+    return text.replace("​", "").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def normalize(text: str) -> str:
+    """tidy() plus every dash-like character as "~", which the parsers rely on."""
+    return tidy(text).translate(_DASHES)
 
 
 def _mask(text: str, start: int, end: int) -> str:
@@ -644,7 +648,11 @@ def parse_venue(text: str) -> VenueGuess:
         if v.address and v.address in cleaned:
             cleaned = cleaned.replace(v.address, "")
         cleaned = re.sub(r"\(?\s*(?:서울(?:특별시|시)?\s*)?[가-힣]{1,4}구\s+.*$", "", cleaned)
-        cleaned = re.sub(r"[|,/·]\s*$", "", cleaned).strip(" ()[]-|,")
+        cleaned = re.sub(r"[|,/·]\s*$", "", cleaned).strip()
+        if paren := re.search(r"\s*[(（]([^)）]{1,20})[)）]\s*$", cleaned):
+            # "롤링홀 (홍대)": the bracket is a neighbourhood note, not part of the name.
+            cleaned = cleaned[: paren.start()]
+        cleaned = cleaned.strip(" ()[]-|,")
         if cleaned and not _ADDRESS.fullmatch(cleaned) and not TIME.search(cleaned) and len(cleaned) >= 2:
             v.name = cleaned[:80]
             v.quote = line
@@ -710,18 +718,40 @@ _LABEL_LINE = re.compile(
 )
 
 
-def guess_title(text: str) -> str | None:
-    for raw in text.split("\n"):
+def _strip_title(line: str) -> str:
+    stripped = _HASHTAG.sub("", _HANDLE.sub("", line))
+    stripped = _EMOJI.sub("", stripped)
+    stripped = _LEADING_LABEL.sub("", stripped).strip(" []【】<>《》「」『』-–—~|·:")
+    return re.sub(r"\s{2,}", " ", stripped)
+
+
+def guess_title(text: str, display: str | None = None) -> str | None:
+    """First line that reads like a name. `display` is the same text before dash folding, so the
+    title keeps the poster's own punctuation (빛의 그물 — 김하늘 개인전)."""
+    lines = text.split("\n")
+    shown = display.split("\n") if display is not None else lines
+    if len(shown) != len(lines):
+        shown = lines
+    for raw, seen in zip(lines, shown, strict=True):
         line = raw.strip()
         if not line or _LABEL_LINE.match(line) or _URL.search(line):
             continue
-        stripped = _HASHTAG.sub("", _HANDLE.sub("", line))
-        stripped = _EMOJI.sub("", stripped)
-        stripped = _LEADING_LABEL.sub("", stripped).strip(" []【】<>《》「」『』-–—~|·:")
+        stripped = _strip_title(line)
         if len(stripped) < 2 or find_date_tokens(stripped) or TIME_RANGE.search(stripped):
             continue
-        return stripped[:80]
+        return _strip_title(seen.strip())[:80] or stripped[:80]
     return None
+
+
+_NAME_SPLIT = re.compile(r"\s+[—–\-~|·:]\s+|\s*\|\s*")
+
+
+def name_from_title(title: str | None) -> str | None:
+    """'서촌 카페 온도 — 창가 자리 사진 맛집' → '서촌 카페 온도'."""
+    if not title:
+        return None
+    head = _NAME_SPLIT.split(title, maxsplit=1)[0].strip()
+    return head[:80] if 2 <= len(head) <= 40 else None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -763,6 +793,7 @@ def parse_sessions(text: str, ref: date) -> list[Session]:
 def read_text(text: str, ref: date) -> dict[str, Any]:
     """Read everything we can from text. Returns the canonical extraction dict (see pipeline)."""
     src = normalize(text)
+    shown = tidy(text)
     work = src
     booking_open, work = parse_booking_open(work, ref)
     times, _ = parse_hours(mask_dates(work))
@@ -797,11 +828,16 @@ def read_text(text: str, ref: date) -> dict[str, Any]:
     if is_happening and kind_guess is None:
         kind_guess = "other"
 
+    title = guess_title(src, shown)
+    if kind == "place" and venue.name is None and (name := name_from_title(title)):
+        # A post about a place usually leads with its name.
+        venue.name, venue.quote, venue.confidence = name, title, 0.4
+
     return {
         "kind": kind,
         "happening_type": kind_guess if is_happening else None,
         "place_category": category_guess,
-        "title": {"value": guess_title(src), "quote": None, "confidence": 0.5},
+        "title": {"value": title, "quote": None, "confidence": 0.5},
         "venue": {
             "name": venue.name,
             "address": venue.address,
