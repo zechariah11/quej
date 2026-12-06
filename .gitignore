@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+web/dist/
+
+# Local data and secrets
+data/
+server/data/
+.env
+.env.*
+!.env.example
+
+# Eval inputs (real screenshots stay on your machine)
+eval/cases/private/
+
+.DS_Store
