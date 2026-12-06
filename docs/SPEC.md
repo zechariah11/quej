@@ -1,11 +1,11 @@
-# Quej — Design Spec v0.1
+# Quej — Design Spec v0.2
 
 > **Find it early. Never lose track of when it ends. Get a good day out with one tap.**
 > A personal app that turns "I saw it on Instagram" into "I went, on time, on a good route."
 
 | | |
 |---|---|
-| Status | Draft v0.1 |
+| Status | Draft v0.2 · Phase 0 (Crate) built, see §15 |
 | Date | 2026-12-06 |
 | Scope | Single-user web app (PWA), Seoul only |
 | Working name | **Quej** (the repo name; read it as a DJ's *cue*) |
@@ -658,7 +658,7 @@ Jamo-level matching splits each Hangul syllable into its letters (jamo) before c
 
 ```mermaid
 flowchart TB
-    PWA[Next.js PWA<br/>share target, web push, offline plan cache]
+    PWA[React PWA, served by the core API<br/>web push, offline shell]
     SC[iOS Shortcut]
     API[Core API<br/>Python / FastAPI]
     Q[[Postgres-backed job queue]]
@@ -694,14 +694,14 @@ flowchart TB
 
 | Layer | Choice | Why |
 |---|---|---|
-| Client | **Next.js (TypeScript) PWA** | Installable app; Web Share Target (Android); Web Push (iOS 16.4+ for home-screen apps); offline cache of today's plan |
+| Client | **React + Vite (TypeScript) PWA**, built to static files and served by the core service | One origin, so session cookies and CSRF stay simple and there is no Node server to run. Server rendering buys nothing for a single signed-in user, and the iPhone has no Web Share Target anyway. Installable; Web Push (iOS 16.4+ for home-screen apps) |
 | Map display | Kakao Maps JS SDK | Best Korean place and road data; deep links into KakaoMap / Naver Map for navigation |
 | Core service | **Python + FastAPI** | OR-Tools and CP-SAT are first-class in Python; good libraries for date parsing and geo |
 | Database | **Postgres + PostGIS + pgvector** | One store for relational data, geo queries and embeddings |
-| Jobs | Postgres-backed queue (e.g. Procrastinate) | One less piece of infrastructure; cron-style polling jobs |
-| Storage | S3-compatible (R2 / Supabase Storage) | Screenshots and photos |
+| Jobs | Postgres-backed queue: Phase 0 claims rows with `FOR UPDATE SKIP LOCKED` in an in-process worker; move to Procrastinate when Radar adds scheduled polling | One less piece of infrastructure |
+| Storage | Phase 0: a local volume (images re-encoded to JPEG, metadata stripped). Later S3-compatible (R2 / Supabase Storage) | Screenshots and photos |
 | Hosting | Any single region near Seoul (e.g. a Tokyo or Seoul region) | Lower latency to the Korean APIs |
-| Auth | Single user: passkey + personal API token for the Shortcut | No social login needed |
+| Auth | Single user. Phase 0: password (Argon2id) with server-side sessions and a capture-only API key for the Shortcut. Passkeys next | No social login needed |
 
 ### 9.3 Scheduled jobs
 
@@ -926,12 +926,20 @@ Each phase is useful on its own.
 
 | Phase | Builds | You can now… | Done when |
 |---|---|---|---|
-| **0 · Crate** | Capture (paste / upload / iOS Shortcut / Android share), extraction + evaluation set, venue matching, window engine, Last Call, Ribbon | stop losing things you saved; see what's ending | 50 real captures processed with ≥ 95% correct dates |
+| **0 · Crate** ✅ built | Capture (paste / upload / iOS Shortcut), extraction + evaluation set, venue matching, window engine, Last Call, Ribbon | stop losing things you saved; see what's ending | 50 real captures processed with ≥ 95% correct dates (measure with `quej eval --ai` on your own screenshots) |
 | **1 · Set List** | Travel-time estimates, OR-Tools route solver, leg confirmation, map deep links, pre-flight | plan a day in one tap | You use it for 3 real outings |
 | **2 · Season** | Calendar availability, CP-SAT day assignment, booking tasks, Dispatch, web push, Instagram export backlog rescue | stop missing deadlines; never miss a ticket opening | Forgotten-miss rate tracked for 4 weeks |
 | **3 · Radar + Dig** | KOPIS / Seoul / TourAPI pollers, email inbox, follows, connection graph, taste vector, Last.fm/Spotify | hear about things early; discover organically | Lead-time metric > 0 |
 | **4 · Light + Live + Liner notes** | Sun, crowd and air-quality data, shot lists, Live re-planning, Drift, journal, yearly recap | photo-aware routes; adjust on the go; your taste learns from where you went | — |
 | **Later** | Shared crates and co-planning with friends, KakaoTalk bot, other cities | — | — |
+
+### Phase 0 as built
+
+- **Capture:** the capture sheet (paste text and links, add screenshots including HEIC, drop or paste images) and an iOS Shortcut that posts to `/api/captures` with a key that can only add captures. Links are previewed through an SSRF-guarded fetcher; Instagram and X links are kept as pointers only.
+- **Extraction:** a deterministic Korean/English parser always runs; with an API key, Claude reads the screenshots and text with structured output, and the parser re-checks the dates it quotes (§5.4). `quej eval` scores both against labelled cases (`eval/`).
+- **Venues:** Kakao Local keyword search when a key is set; otherwise the post's own name and area. Ambiguous matches go to "Needs a look".
+- **Windows:** the engine in §8.1–8.2, with a weekly free-time template in place of a calendar connection. Crate groups: Last call, Soon, Doesn't fit your free time, Plenty of time, Dates unknown, Coming later, Just ended. The Calendar view is the Ribbon.
+- **Not yet:** Android share target, email inbox, Instagram export import, passkeys, web push, a live holiday feed (a static table through 2027 is built in; replace it with the KASI API in Phase 2).
 
 ---
 
@@ -948,7 +956,7 @@ Each phase is useful on its own.
 | Over-optimized plans feel mechanical | Slack time, novelty budget, three distinct options, everything editable |
 
 **Open questions for you:**
-1. **iPhone or Android?** This decides the first capture channel (Shortcut vs. share target).
+1. ~~iPhone or Android?~~ **iPhone** (answered). Capture goes through an iOS Shortcut; Android's share target is not built.
 2. Do you plan alone mostly, or with friends? (Shared crates move earlier if with friends.)
 3. Are you OK connecting Google Calendar, or would a manual weekly template be enough?
 4. How much are taxis allowed in a plan: never, late night only, or within a budget?
