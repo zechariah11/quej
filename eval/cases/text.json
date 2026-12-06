@@ -1,0 +1,261 @@
+[
+  {
+    "id": "exhibit-ddp-full-dates",
+    "captured_on": "2026-12-06",
+    "text": "[전시] 빛의 정원: Winter Light\n2026.12.10 (목) - 2027.02.28 (일)\n📍 DDP 디자인랩 3층\n관람시간 화-일 10:00-20:00 (입장마감 19:30)\n매주 월요일 휴관\n관람료 15,000원\n#ddp #전시추천 #겨울전시",
+    "expect": {
+      "kind": "happening",
+      "start": "2026-12-10",
+      "end": "2027-02-28",
+      "hours": [{ "days": "tue-sun", "open": "10:00", "close": "20:00" }],
+      "closed": "mon",
+      "venue": ["DDP", "동대문디자인플라자"],
+      "price_krw": 15000,
+      "is_free": false
+    }
+  },
+  {
+    "id": "lp-bar-place-late-close",
+    "captured_on": "2026-12-06",
+    "text": "을지로 LP바 '청음실' 🎶\n턴테이블로 듣는 재즈와 시티팝, 신청곡 받아요\n📍 서울 중구 을지로 157 3층\n영업시간 매일 19:00 - 02:00\n#을지로lp바 #lp바 #재즈",
+    "expect": {
+      "kind": "place",
+      "start": null,
+      "end": null,
+      "hours": [{ "days": "daily", "open": "19:00", "close": "02:00" }],
+      "closed": "none",
+      "venue": "청음실"
+    }
+  },
+  {
+    "id": "gig-single-night-ticketed",
+    "captured_on": "2026-12-06",
+    "text": "🎸 밴드 소음공장 단독 공연 'Winter Tape'\n2026년 12월 20일 (일) 오후 7시\n롤링홀 (마포구 어울마당로 35)\n예매: 멜론티켓 12/8(화) 오후 8시 오픈\n전석 55,000원",
+    "expect": {
+      "kind": "happening",
+      "start": "2026-12-20",
+      "end": "2026-12-20",
+      "sessions": [{ "date": "2026-12-20", "start": "19:00" }],
+      "venue": "롤링홀",
+      "price_krw": 55000,
+      "booking": "ticketed"
+    }
+  },
+  {
+    "id": "kpop-popup-short-dates",
+    "captured_on": "2026-12-06",
+    "text": "✨ [POP-UP] 별빛소년 4th Mini 'NEON' 팝업스토어\n기간: 12.12(토) ~ 12.27(일)\n시간: 11:00 ~ 20:00\n장소: 더현대 서울 B1 이벤트홀\n네이버 예약 필수",
+    "expect": {
+      "kind": "happening",
+      "start": "2026-12-12",
+      "end": "2026-12-27",
+      "hours": [{ "days": "daily", "open": "11:00", "close": "20:00" }],
+      "venue": ["더현대 서울", "더현대서울", "더현대"],
+      "booking": "reservation_required"
+    }
+  },
+  {
+    "id": "jazz-club-weekly-lineup",
+    "captured_on": "2026-12-06",
+    "text": "이번 주 에반스 라인업 🎷\n12/11 (금) 8:30pm 한결 트리오\n12/12 (토) 8:30pm 이서 퀸텟\n12/13 (일) 7:30pm 잼세션\nCover 15,000 · 클럽 에반스 홍대",
+    "expect": {
+      "kind": "happening",
+      "start": "2026-12-11",
+      "end": "2026-12-13",
+      "sessions": [
+        { "date": "2026-12-11", "start": "20:30" },
+        { "date": "2026-12-12", "start": "20:30" },
+        { "date": "2026-12-13", "start": "19:30" }
+      ],
+      "venue": ["클럽 에반스", "에반스", "Club Evans"],
+      "price_krw": 15000
+    }
+  },
+  {
+    "id": "photo-exhibit-year-rollover",
+    "captured_on": "2026-11-28",
+    "text": "사진전 〈바다의 시간〉\n12.5 - 1.31\n갤러리 소소 (서촌)\n수-일 12-7pm / 월화 휴무\n무료 관람",
+    "expect": {
+      "kind": "happening",
+      "start": "2026-12-05",
+      "end": "2027-01-31",
+      "hours": [{ "days": "wed-sun", "open": "12:00", "close": "19:00" }],
+      "closed": "mon,tue",
+      "venue": "갤러리 소소",
+      "is_free": true
+    }
+  },
+  {
+    "id": "hanok-cafe-closed-tuesdays",
+    "captured_on": "2026-12-06",
+    "text": "서촌 한옥 카페 '느린마당' ☕️\n창가 자리 햇살 맛집, 사진 찍기 좋아요\n📍 종로구 자하문로7길\n11:00-21:00 / 매주 화요일 휴무",
+    "expect": {
+      "kind": "place",
+      "hours": [{ "days": "wed-mon", "open": "11:00", "close": "21:00" }],
+      "closed": "tue",
+      "venue": "느린마당"
+    }
+  },
+  {
+    "id": "popup-coming-soon-no-dates",
+    "captured_on": "2026-12-06",
+    "text": "성수에 새로운 팝업이 곧 찾아옵니다 👀 coming soon\n자세한 일정은 추후 공개\n#성수팝업 #팝업스토어",
+    "expect": { "kind": "happening", "start": null, "end": null }
+  },
+  {
+    "id": "exhibit-until-only",
+    "captured_on": "2026-12-06",
+    "text": "구슬모아당구장 전시 1월 17일까지! 놓치지 마세요\n화-일 11:00-18:00 (월 휴관)",
+    "expect": {
+      "kind": "happening",
+      "start": null,
+      "end": "2027-01-17",
+      "hours": [{ "days": "tue-sun", "open": "11:00", "close": "18:00" }],
+      "closed": "mon"
+    }
+  },
+  {
+    "id": "listening-session-english",
+    "captured_on": "2026-12-06",
+    "text": "VINYL & CHILL listening session 🎧\nSat Dec 19, 6pm–9pm\n@recordshop.hapjeong\nFree entry, first come first served (30 seats)",
+    "expect": {
+      "kind": "happening",
+      "start": "2026-12-19",
+      "end": "2026-12-19",
+      "sessions": [{ "date": "2026-12-19", "start": "18:00" }],
+      "is_free": true,
+      "booking": "first_come"
+    }
+  },
+  {
+    "id": "year-end-flea-market",
+    "captured_on": "2026-12-06",
+    "text": "🎄 연말 플리마켓 '겨울장'\n12/24(목)-12/25(금) 12:00-18:00\n문화비축기지 T2\n입장 무료",
+    "expect": {
+      "kind": "happening",
+      "start": "2026-12-24",
+      "end": "2026-12-25",
+      "hours": [{ "days": "daily", "open": "12:00", "close": "18:00" }],
+      "venue": "문화비축기지",
+      "is_free": true
+    }
+  },
+  {
+    "id": "exhibit-ticket-open-date",
+    "captured_on": "2026-12-06",
+    "text": "〈음의 지도〉 사운드 아트 전시\nTicket open: 2026.12.15 (화) 14:00 인터파크\n전시기간 2027.01.09(토) - 2027.03.01(월)\n운영시간 10:00-19:00",
+    "expect": {
+      "kind": "happening",
+      "start": "2027-01-09",
+      "end": "2027-03-01",
+      "hours": [{ "days": "daily", "open": "10:00", "close": "19:00" }],
+      "booking": "ticketed"
+    }
+  },
+  {
+    "id": "record-store-split-hours",
+    "captured_on": "2026-12-06",
+    "text": "합정 레코드숍 '도넛레코드' 💿\nLP, CD, 카세트 다 있어요\n영업시간: 화-토 13:00-21:00, 일 13:00-19:00 (월 휴무)\n📍 마포구 독막로3길",
+    "expect": {
+      "kind": "place",
+      "hours": [
+        { "days": "tue-sat", "open": "13:00", "close": "21:00" },
+        { "days": "sun", "open": "13:00", "close": "19:00" }
+      ],
+      "closed": "mon",
+      "venue": "도넛레코드"
+    }
+  },
+  {
+    "id": "museum-korean-long-dates",
+    "captured_on": "2026-12-06",
+    "text": "롯데뮤지엄 새 전시 〈Blue Hour〉\n2026년 12월 18일 ~ 2027년 3월 14일\n10:30 - 19:00 (휴관일 없음)\n성인 20,000원",
+    "expect": {
+      "kind": "happening",
+      "start": "2026-12-18",
+      "end": "2027-03-14",
+      "hours": [{ "days": "daily", "open": "10:30", "close": "19:00" }],
+      "closed": "none",
+      "venue": "롯데뮤지엄",
+      "price_krw": 20000
+    }
+  },
+  {
+    "id": "popup-two-digit-years",
+    "captured_on": "2026-12-06",
+    "text": "📢 문구 브랜드 팝업 OPEN\n26.12.11 - 26.12.20\n성수 연무장길 팝업존\n12:00 - 20:00",
+    "expect": {
+      "kind": "happening",
+      "start": "2026-12-11",
+      "end": "2026-12-20",
+      "hours": [{ "days": "daily", "open": "12:00", "close": "20:00" }]
+    }
+  },
+  {
+    "id": "exhibit-extended-end-only",
+    "captured_on": "2026-12-06",
+    "text": "많은 관심에 힘입어 이번 전시는 12월 31일까지 연장되었습니다 🙏",
+    "expect": { "kind": "happening", "start": null, "end": "2026-12-31" }
+  },
+  {
+    "id": "jazz-bar-gig-english",
+    "captured_on": "2026-12-06",
+    "text": "Live at Strange Fruit — Jan 9 (Sat) 9PM\nTrio Nuance plays Bill Evans\nTickets ₩30,000, DM to book",
+    "expect": {
+      "kind": "happening",
+      "start": "2027-01-09",
+      "end": "2027-01-09",
+      "sessions": [{ "date": "2027-01-09", "start": "21:00" }],
+      "venue": "Strange Fruit",
+      "price_krw": 30000,
+      "booking": "reservation_required"
+    }
+  },
+  {
+    "id": "photo-spot-no-hours",
+    "captured_on": "2026-12-06",
+    "text": "남산 야경 스팟 📸 해 질 무렵에 가면 하늘이 보라색이에요\n#서울야경 #출사",
+    "expect": { "kind": "place", "start": null, "end": null, "hours": [] }
+  },
+  {
+    "id": "spring-festival-far-ahead",
+    "captured_on": "2026-12-06",
+    "text": "내년 벚꽃축제 일정 미리 저장 🌸\n여의도 봄꽃축제 2027.4.3 - 4.9",
+    "expect": { "kind": "happening", "start": "2027-04-03", "end": "2027-04-09" }
+  },
+  {
+    "id": "lp-listening-two-slots",
+    "captured_on": "2026-12-06",
+    "text": "LP 감상회 🎶 12월 13일 일요일 오후 3시, 4시 (2회차)\n회차당 12명 · 참가비 10,000원 · DM 예약",
+    "expect": {
+      "kind": "happening",
+      "start": "2026-12-13",
+      "end": "2026-12-13",
+      "sessions": [
+        { "date": "2026-12-13", "start": "15:00" },
+        { "date": "2026-12-13", "start": "16:00" }
+      ],
+      "price_krw": 10000,
+      "booking": "reservation_required"
+    }
+  },
+  {
+    "id": "gallery-open-all-year",
+    "captured_on": "2026-12-06",
+    "text": "북촌 갤러리 '담' 기획전 12.1 - 12.30\n오전 11시 - 오후 6시, 연중무휴\n무료",
+    "expect": {
+      "kind": "happening",
+      "start": "2026-12-01",
+      "end": "2026-12-30",
+      "hours": [{ "days": "daily", "open": "11:00", "close": "18:00" }],
+      "closed": "none",
+      "is_free": true
+    }
+  },
+  {
+    "id": "funk-dj-night-recurring",
+    "captured_on": "2026-12-06",
+    "text": "매주 금요일 밤 10시 FUNK NIGHT 🕺 디제이 소울브라더\n@groove.seoul 이태원",
+    "expect": { "start": null, "end": null }
+  }
+]

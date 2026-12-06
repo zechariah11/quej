@@ -55,6 +55,15 @@ class Settings(BaseSettings):
             raise ValueError("public_origin must look like https://host[:port]")
         return f"{parts.scheme}://{parts.netloc}"
 
+    @field_validator("setup_code")
+    @classmethod
+    def _strong_setup_code(cls, v: SecretStr | None) -> SecretStr | None:
+        if v is None or not v.get_secret_value():
+            return None
+        if sum(ch.isalnum() for ch in v.get_secret_value()) < 10:
+            raise ValueError("QUEJ_SETUP_CODE needs at least 10 letters or digits, or leave it unset")
+        return v
+
     @property
     def secure_cookies(self) -> bool:
         return self.public_origin.startswith("https://")

@@ -1,0 +1,14 @@
+.git
+**/node_modules
+**/__pycache__
+**/.venv
+**/.pytest_cache
+**/.ruff_cache
+web/dist
+web/tsconfig.tsbuildinfo
+server/data
+data
+eval
+docs
+**/.env
+**/.env.*

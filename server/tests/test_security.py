@@ -45,3 +45,22 @@ def test_rate_limiter_window(n):
     assert retry is not None and 56 <= retry <= 58
     assert rl.hit("k", lim, now=61) is None  # the first event has left the window
     assert rl.hit("other", lim, now=3) is None
+
+
+def test_client_ip_uses_the_proxy_added_entry():
+    from types import SimpleNamespace
+
+    from quej.config import Settings
+    from quej.security.auth import client_ip
+
+    def req(xff: str | None):
+        headers = {"x-forwarded-for": xff} if xff else {}
+        return SimpleNamespace(headers=headers, client=SimpleNamespace(host="10.0.0.2"))
+
+    direct = Settings(trust_proxy_headers=False)
+    proxied = Settings(trust_proxy_headers=True)
+    # Without a trusted proxy the header is ignored entirely.
+    assert client_ip(req("203.0.113.9"), direct) == "10.0.0.2"
+    # A client-forged entry on the left can't pick the rate-limit bucket.
+    assert client_ip(req("1.2.3.4, 203.0.113.9"), proxied) == "203.0.113.9"
+    assert client_ip(req(None), proxied) == "10.0.0.2"

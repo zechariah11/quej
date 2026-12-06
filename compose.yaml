@@ -1,0 +1,66 @@
+# Quej with Postgres. Copy .env.example to .env, set POSTGRES_PASSWORD, then:
+#   docker compose up -d                      → http://localhost:8000 (this machine only)
+#   docker compose --profile https up -d      → https://$QUEJ_DOMAIN with automatic certificates
+# The first-run setup code is printed by: docker compose logs app
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: quej
+      POSTGRES_DB: quej
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U quej -d quej"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      QUEJ_DATABASE_URL: postgresql+psycopg://quej:${POSTGRES_PASSWORD}@db:5432/quej
+      QUEJ_PUBLIC_ORIGIN: ${QUEJ_PUBLIC_ORIGIN:-http://localhost:8000}
+      QUEJ_TRUST_PROXY_HEADERS: ${QUEJ_TRUST_PROXY_HEADERS:-false}
+      QUEJ_SETUP_CODE: ${QUEJ_SETUP_CODE:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      QUEJ_ANTHROPIC_EFFORT: ${QUEJ_ANTHROPIC_EFFORT:-medium}
+      QUEJ_KAKAO_REST_API_KEY: ${QUEJ_KAKAO_REST_API_KEY:-}
+    volumes:
+      - data:/data
+    ports:
+      # Loopback only. Put Caddy (below) or another TLS proxy in front to reach it from a phone.
+      - "127.0.0.1:8000:8000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+
+  caddy:
+    profiles: [https]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      QUEJ_DOMAIN: ${QUEJ_DOMAIN:-}
+    # The domain is checked here, when Caddy starts, so plain `docker compose up` doesn't need it.
+    command: ["sh", "-c", 'exec caddy reverse-proxy --from "$${QUEJ_DOMAIN:?set QUEJ_DOMAIN in .env}" --to app:8000']
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy:/data
+
+volumes:
+  db:
+  data:
+  caddy:

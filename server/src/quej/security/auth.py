@@ -31,9 +31,11 @@ def csrf_cookie_name(settings: Settings) -> str:
 
 def client_ip(request: Request, settings: Settings) -> str:
     if settings.trust_proxy_headers:
+        # Use the entry your own proxy added (the last one). Entries to its left come from the
+        # client and can be forged. This assumes exactly one proxy in front of the app.
         fwd = request.headers.get("x-forwarded-for")
-        if fwd:
-            return fwd.split(",")[0].strip()[:64]
+        if fwd and (last := fwd.split(",")[-1].strip()):
+            return last[:64]
     return (request.client.host if request.client else "unknown")[:64]
 
 

@@ -1,4 +1,4 @@
-"""quej command line: serve, migrate, create-owner, reset-password."""
+"""quej command line: serve, migrate, create-owner, reset-password, eval."""
 
 from __future__ import annotations
 
@@ -86,6 +86,32 @@ def serve(host: str, port: int, reload: bool) -> None:
     )
 
 
+def run_eval(paths: list[str], use_ai: bool, as_json: bool, min_dates: float | None) -> None:
+    import json
+
+    from .config import get_settings
+    from .evaluation import CaseError, load_cases, print_report, run
+
+    settings = get_settings()
+    if use_ai and not settings.llm_enabled:
+        sys.exit("--ai needs QUEJ_ANTHROPIC_API_KEY (or ANTHROPIC_API_KEY).")
+    try:
+        cases = load_cases(Path(p) for p in paths)
+    except CaseError as e:
+        sys.exit(str(e))
+    if not cases:
+        sys.exit("No cases found.")
+    progress = None if as_json else (lambda cid: print(f"  reading {cid}…", file=sys.stderr))
+    report = run(cases, settings, use_ai=use_ai, progress=progress)
+    if as_json:
+        print(json.dumps(report.as_dict(), ensure_ascii=False, indent=2))
+    else:
+        print_report(report)
+    acc = report.accuracy("dates")
+    if min_dates is not None and acc is not None and acc < min_dates:
+        sys.exit(f"Date accuracy {acc:.1%} is below {min_dates:.0%}.")
+
+
 def main(argv: list[str] | None = None) -> None:
     p = argparse.ArgumentParser(prog="quej")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -98,6 +124,11 @@ def main(argv: list[str] | None = None) -> None:
     c.add_argument("username")
     r = sub.add_parser("reset-password", help="set a new password and sign out everywhere")
     r.add_argument("username")
+    e = sub.add_parser("eval", help="score extraction against labelled cases")
+    e.add_argument("paths", nargs="*", default=["eval/cases"], help="case files or folders")
+    e.add_argument("--ai", action="store_true", help="also read with Claude (costs API credits)")
+    e.add_argument("--json", action="store_true", help="print the report as JSON")
+    e.add_argument("--min-dates", type=float, default=None, help="fail below this date accuracy, e.g. 0.97")
     args = p.parse_args(argv)
     if args.cmd == "serve":
         serve(args.host, args.port, args.reload)
@@ -107,6 +138,8 @@ def main(argv: list[str] | None = None) -> None:
         create_owner(args.username)
     elif args.cmd == "reset-password":
         reset_password(args.username)
+    elif args.cmd == "eval":
+        run_eval(args.paths, args.ai, args.json, args.min_dates)
 
 
 if __name__ == "__main__":

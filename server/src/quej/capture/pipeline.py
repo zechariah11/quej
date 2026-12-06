@@ -79,20 +79,17 @@ def _link_context(cap: Capture, settings: Settings) -> tuple[list[links.LinkInfo
     return infos, meta, extra_text
 
 
-def read_capture(
-    cap: Capture, settings: Settings, ref: date
-) -> tuple[dict[str, Any], list[links.LinkInfo], dict]:
-    infos, meta, extra_text = _link_context(cap, settings)
-    text = "\n".join(filter(None, [cap.text, *extra_text]))
+def extract(
+    text: str, images: list[llm.ImageInput], settings: Settings, ref: date, *, has_images: bool | None = None
+) -> dict[str, Any]:
+    """Read text and images into the canonical extraction dict. No network except Claude.
+
+    The evaluation harness calls this directly, so what it measures is what captures get.
+    """
     det = korean.read_text(text, ref)
     ai_data = None
     ai_error = None
-    if settings.llm_enabled and (cap.assets or text.strip()):
-        images = []
-        for a in cap.assets:
-            p = asset_path(settings.assets_dir, a.id)
-            if p.exists():
-                images.append(llm.ImageInput(f"image_{a.ordinal + 1}", p.read_bytes()))
+    if settings.llm_enabled and (images or has_images or text.strip()):
         try:
             ai_data = llm.extract_with_claude(settings, images, text, ref)
         except llm.ExtractionError as e:
@@ -101,6 +98,21 @@ def read_capture(
     ext["ai_error"] = ai_error
     ext["ai_used"] = ai_data is not None
     ext["evidence"] = normalize.evidence(ext)
+    return ext
+
+
+def read_capture(
+    cap: Capture, settings: Settings, ref: date
+) -> tuple[dict[str, Any], list[links.LinkInfo], dict]:
+    infos, meta, extra_text = _link_context(cap, settings)
+    text = "\n".join(filter(None, [cap.text, *extra_text]))
+    images = []
+    if settings.llm_enabled:
+        for a in cap.assets:
+            p = asset_path(settings.assets_dir, a.id)
+            if p.exists():
+                images.append(llm.ImageInput(f"image_{a.ordinal + 1}", p.read_bytes()))
+    ext = extract(text, images, settings, ref, has_images=bool(cap.assets))
     for info in infos:
         if info.handle and info.kind in ("instagram_profile", "x_post", "x_profile"):
             ext["ig_handles"] = list(dict.fromkeys([*ext.get("ig_handles", []), info.handle]))

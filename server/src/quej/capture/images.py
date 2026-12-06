@@ -66,7 +66,8 @@ def _write_atomic(path: Path, data: bytes) -> None:
     os.replace(tmp, path)
 
 
-def store_image(data: bytes, assets_dir: Path, asset_id: uuid.UUID) -> StoredImage:
+def _load(data: bytes) -> Image.Image:
+    """Decode an upload into an upright RGB image, or raise ImageRejected."""
     if not data:
         raise ImageRejected("The file is empty.")
     try:
@@ -81,8 +82,16 @@ def store_image(data: bytes, assets_dir: Path, asset_id: uuid.UUID) -> StoredIma
         raise
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, SyntaxError, ValueError) as e:
         raise ImageRejected("That file isn't an image we can read.") from e
+    return _flatten(ImageOps.exif_transpose(im))
 
-    im = _flatten(ImageOps.exif_transpose(im))
+
+def to_jpeg(data: bytes) -> bytes:
+    """The same JPEG store_image keeps, without writing it anywhere."""
+    return _encode(_load(data), MAX_EDGE, 86)
+
+
+def store_image(data: bytes, assets_dir: Path, asset_id: uuid.UUID) -> StoredImage:
+    im = _load(data)
     full = _encode(im, MAX_EDGE, 86)
     thumb = _encode(im, THUMB_EDGE, 80)
     assets_dir.mkdir(parents=True, exist_ok=True)

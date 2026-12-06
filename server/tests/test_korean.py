@@ -287,3 +287,33 @@ def test_place_post_is_named_after_its_title():
     assert ext["venue"]["name"] == "바이닐 하우스 연남"
     ext = k.read_text("서촌 카페 온도 — 창가 자리 사진 맛집 📸\n11:00~21:00 연중무휴", REF)
     assert ext["venue"]["name"] == "서촌 카페 온도"
+
+
+def test_no_closing_day_is_not_sunday():
+    out = k.read_text("10:30 - 19:00 (휴관일 없음)", date(2026, 12, 6))
+    assert out["closed"]["weekdays"] == []
+    assert out["closed"]["open_daily"] is True
+
+
+def test_em_dash_after_words_is_not_until():
+    out = k.read_text("Live at Strange Fruit — Jan 9 (Sat) 9PM", date(2026, 12, 6))
+    assert out["dates"]["start"] == out["dates"]["end"] == "2027-01-09"
+    # Between dates it still means a range.
+    out = k.read_text("2026.12.10 (목) — 2027.02.28 (일)", date(2026, 12, 6))
+    assert (out["dates"]["start"], out["dates"]["end"]) == ("2026-12-10", "2027-02-28")
+
+
+def test_ticket_open_is_not_the_show():
+    text = "단독 공연\n2026년 12월 20일 (일) 오후 7시\n예매: 멜론티켓 12/8(화) 오후 8시 오픈"
+    out = k.read_text(text, date(2026, 12, 6))
+    assert out["dates"]["start"] == "2026-12-20"
+    assert out["booking"]["opens_at"] == "2026-12-08T20:00"
+    assert [s["date"] for s in out["sessions"]] == ["2026-12-20"]
+
+
+def test_several_slots_and_bare_hour_ranges():
+    out = k.read_text("LP 감상회 12월 13일 일요일 오후 3시, 4시", date(2026, 12, 6))
+    assert [s["start"] for s in out["sessions"]] == [900, 960]
+    out = k.read_text("사진전\n수-일 12-7pm / 월화 휴무", date(2026, 12, 6))
+    assert [(h["weekdays"], h["open"], h["close"]) for h in out["hours"]] == [([2, 3, 4, 5, 6], 720, 1140)]
+    assert out["closed"]["weekdays"] == [0, 1]

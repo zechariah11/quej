@@ -22,6 +22,13 @@ MONTH_EN = {
 }  # fmt: skip
 
 _DASHES = dict.fromkeys(map(ord, "–—―‐‑−〜∼～"), "~")
+_EM_DASH = re.compile(r"(\S?)([ \t]*)([—―])")
+
+
+def _em_dash(m: re.Match[str]) -> str:
+    prev = m.group(1)
+    is_range = not prev or prev.isdigit() or prev in ")]）"
+    return f"{prev}{m.group(2)}{'~' if is_range else '·'}"
 
 
 def tidy(text: str) -> str:
@@ -32,7 +39,7 @@ def tidy(text: str) -> str:
 
 def normalize(text: str) -> str:
     """tidy() plus every dash-like character as "~", which the parsers rely on."""
-    return tidy(text).translate(_DASHES)
+    return _EM_DASH.sub(_em_dash, tidy(text)).translate(_DASHES)
 
 
 def _mask(text: str, start: int, end: int) -> str:
@@ -320,6 +327,7 @@ _LAST_ENTRY_REL = re.compile(
 _LAST_ENTRY_REL2 = re.compile(r"입장\s*마감\s*[:：]?\s*(?:운영\s*)?(?:종료|마감)\s*(?P<n>\d{1,3})\s*분\s*전")
 _BOOKING_OPEN = re.compile(
     r"(?:티켓\s*오픈|예매\s*(?:오픈|시작|일정|기간)|티켓팅|선\s*예매|일반\s*예매|예약\s*오픈|"
+    r"예매\s*[:：]?(?=[^\n]{0,40}(?:오픈|open))|"
     r"tickets?\s*(?:open|on\s*sale)|pre-?sale)[^\n]{0,48}",
     re.IGNORECASE,
 )
@@ -360,26 +368,46 @@ def parse_hours(text: str) -> tuple[TimeFacts, str]:
                 facts.quotes.append(text[m.start() : t.end()].strip())
                 text = _mask(text, m.start(), t.end())
 
+    for m in _BARE_RANGE.finditer(text):
+        o, c = int(m["ah"]) * 60, int(m["bh"]) * 60 + int(m["bm"] or 0)
+        pm = m["ap"].lower().startswith("p")
+        if pm and c < 720:
+            c += 720
+        if pm and o < 720 and o + 720 <= c:
+            o += 720  # "2-8pm" is 14:00-20:00; "11-6pm" stays 11:00-18:00
+        if _add_hours(facts, text, m.start(), m.end(), o, c):
+            text = _mask(text, m.start(), m.end())
     for m in TIME_RANGE.finditer(text):
         g = m.groupdict()
         o, c = _minutes(g, "a"), _minutes(g, "b")
         if o is None or c is None:
             continue
-        if c <= o:
-            c += 1440  # past midnight: 19:00 ~ 02:00
-        if c - o > 22 * 60 or o >= 1440:
-            continue
-        line_start = text.rfind("\n", 0, m.start()) + 1
-        prefix = text[max(line_start, m.start() - 24) : m.start()]
-        days = list(range(7))
-        ds = _DAYSPEC.search(prefix)
-        if ds:
-            parsed = _parse_dayspec(ds["spec"])
-            if parsed:
-                days = parsed
-        quote_start = m.start() - (len(prefix) - ds.start() if ds else 0)
-        facts.hours.append(HoursSpan(days, o, c, quote=text[quote_start : m.end()].strip()))
+        _add_hours(facts, text, m.start(), m.end(), o, c)
     return facts, text
+
+
+_BARE_RANGE = re.compile(
+    r"(?<![\d:.])(?P<ah>\d{1,2})\s*(?:~|-)\s*(?P<bh>\d{1,2})(?::(?P<bm>\d{2}))?\s*(?P<ap>am|pm|a\.m\.|p\.m\.)",
+    re.IGNORECASE,
+)
+
+
+def _add_hours(facts: TimeFacts, text: str, start: int, end: int, o: int, c: int) -> bool:
+    if c <= o:
+        c += 1440  # past midnight: 19:00 ~ 02:00
+    if c - o > 22 * 60 or o >= 1440 or o > 24 * 60:
+        return False
+    line_start = text.rfind("\n", 0, start) + 1
+    prefix = text[max(line_start, start - 24) : start]
+    days = list(range(7))
+    ds = _DAYSPEC.search(prefix)
+    if ds:
+        parsed = _parse_dayspec(ds["spec"])
+        if parsed:
+            days = parsed
+    quote_start = start - (len(prefix) - ds.start() if ds else 0)
+    facts.hours.append(HoursSpan(days, o, c, quote=text[quote_start:end].strip()))
+    return True
 
 
 def finalize_hours(facts: TimeFacts) -> list[HoursSpan]:
@@ -407,13 +435,19 @@ _CLOSED_A = re.compile(
     r"(?:매주\s*)?" + _DAYS_LIST + r"\s*(?:정기\s*)?(?:휴관|휴무|휴점|쉽니다|closed)(?!\s*(?:없|no\b))", re.I
 )
 _CLOSED_B = re.compile(
-    r"(?:휴관일?|휴무일?|정기\s*휴무)\s*[:：]?\s*(?:매주\s*)?" + _DAYS_LIST.replace("(?<![\\d가-힣])", "")
+    r"(?:휴관일?|휴무일?|정기\s*휴무)\s*[:：]?\s*(?:매주\s*)?"
+    + _DAYS_LIST.replace("(?<![\\d가-힣])", "")
+    + r"(?!\s*없)"
 )
 _CLOSED_EN = re.compile(
     r"closed\s*(?:on\s*)?(?:every\s*)?(?P<days>(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?\s*(?:,|&|and|/)?\s*)+)",
     re.IGNORECASE,
 )
-_OPEN_DAILY = re.compile(r"연중\s*무휴|매일\s*(?:운영|영업|오픈)|open\s*(?:daily|every\s*day|7\s*days)", re.I)
+_OPEN_DAILY = re.compile(
+    r"연중\s*무휴|매일\s*(?:운영|영업|오픈)|휴(?:관|무)일?\s*(?:은\s*)?없(?:음|습니다|어요)|"
+    r"open\s*(?:daily|every\s*day|7\s*days|all\s*year)|no\s*(?:closing|closed)\s*days?",
+    re.I,
+)
 _HOLIDAY_CLOSED = re.compile(
     r"(?:법정\s*)?공휴일\s*(?:및\s*\S+\s*)?(?:휴관|휴무)|closed\s*on\s*(?:public\s*)?holidays", re.I
 )
@@ -479,7 +513,8 @@ _PLATFORMS = {
 }  # fmt: skip
 
 _REQUIRED = re.compile(
-    r"사전\s*예약\s*(?:필수|제)|예약\s*필수|100\s*%\s*예약제|예약제(?:로)?\s*운영|reservations?\s*(?:required|only)|by\s*reservation",
+    r"사전\s*예약\s*(?:필수|제)|예약\s*필수|100\s*%\s*예약제|예약제(?:로)?\s*운영|reservations?\s*(?:required|only)|by\s*reservation|"
+    r"DM\s*(?:으로|로)?\s*예약|예약은\s*DM|DM\s*to\s*(?:book|reserve)",
     re.I,
 )
 _RECOMMENDED = re.compile(r"사전\s*예약|예약\s*권장|reservations?\s*recommended", re.I)
@@ -567,6 +602,12 @@ _WON = re.compile(
 )
 
 
+_PRICE_PLAIN = re.compile(
+    r"(?:입장료|관람료|참가비|티켓|가격|cover|entry|door|admission|tickets?)\s*[:：]?\s*(?P<n>\d{1,3}(?:,\d{3})+)(?![\d,]|\s*(?:명|석|seats?|people))",
+    re.IGNORECASE,
+)
+
+
 @dataclass
 class Price:
     amount_krw: int | None = None
@@ -591,6 +632,10 @@ def parse_price(text: str) -> Price:
                 amount,
                 text[max(0, m.start() - (len(window) if score == 0 else 0)) : m.end()].strip(),
             )
+    if best is None and (m := _PRICE_PLAIN.search(text)):
+        amount = int(m["n"].replace(",", ""))
+        if 1000 <= amount <= 2_000_000:
+            best = (0, amount, m.group(0).strip())
     if best:
         return Price(best[1], False, best[2])
     if m := _FREE.search(text):
@@ -678,7 +723,29 @@ KIND_KEYWORDS: dict[str, tuple[str, ...]] = {
     "popup": ("팝업", "pop-up", "popup", "pop up"),
     "exhibition": ("전시", "exhibition", "개인전", "단체전", "기획전", "展"),
     "dj_set": ("dj", "디제이", "디제잉", "파티", "party", "b2b", "all vinyl", "올 바이닐", "vinyl set"),
-    "gig": ("공연", "콘서트", "concert", "라이브", "live", "단독", "gig", "쇼케이스", "showcase", "투어"),
+    "gig": (
+        "공연",
+        "콘서트",
+        "concert",
+        "라이브",
+        "live",
+        "단독",
+        "gig",
+        "쇼케이스",
+        "showcase",
+        "투어",
+        "라인업",
+        "lineup",
+        "line-up",
+        "잼세션",
+        "jam session",
+        "트리오",
+        "콰르텟",
+        "퀸텟",
+        "trio",
+        "quartet",
+        "quintet",
+    ),
     "festival": ("페스티벌", "festival", "축제"),
     "market": ("플리마켓", "마켓", "market", "flea"),
     "seasonal": ("벚꽃", "단풍", "은행나무", "일루미네이션", "illumination", "빛축제", "트리 점등"),
@@ -785,9 +852,23 @@ def parse_sessions(text: str, ref: date) -> list[Session]:
                 continue
         if tm := TIME.search(tail):
             a = _minutes(tm.groupdict(), "a")
-            if a is not None:
-                out.append(Session(r.value, a, None, text[t.start : t.end + tm.end()].strip()))
+            if a is None:
+                continue
+            out.append(Session(r.value, a, None, text[t.start : t.end + tm.end()].strip()))
+            pos = tm.end()
+            while more := _MORE_TIME.match(tail, pos):
+                g = more.groupdict()
+                b = _minutes(g, "a")
+                if b is None:
+                    break
+                if a >= 720 and b < 720 and not (g.get("aap") or g.get("aap2")):
+                    b += 720  # "오후 3시, 4시": the second time is in the afternoon too
+                out.append(Session(r.value, b, None, text[t.start : t.end + more.end()].strip()))
+                pos = more.end()
     return out
+
+
+_MORE_TIME = re.compile(r"\s*(?:,|/|및|&)\s*" + _TIME.format(p="a") + r"(?!\d)", re.IGNORECASE)
 
 
 def read_text(text: str, ref: date) -> dict[str, Any]:
