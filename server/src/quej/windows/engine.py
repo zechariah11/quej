@@ -15,6 +15,9 @@ from .holidays import is_holiday
 DAY = timedelta(days=1)
 HORIZON_DAYS = 60
 TRAVEL_BUFFER_MIN = 30
+# An item whose remaining openings are all behind you counts as ended only near its end date;
+# further out it means the hours we have are wrong, and it shows as "doesn't fit" instead.
+ENDED_WITHIN_DAYS = 7
 
 HOLIDAY_POLICIES = ("ignore", "closed_on_holidays", "shift_weekday_closure")
 
@@ -183,12 +186,37 @@ def days(spec: ItemSpec, start: date, count: int) -> tuple[DayStatus, ...]:
 
 
 def _fits(iv: Interval, block_start: int, block_end: int, dwell: int, buffer: int) -> bool:
+    """Can you get there (after `buffer` minutes of travel) and stay long enough?
+
+    Long enough is the usual visit length, or until a timed session ends if that's sooner:
+    a one-hour set needs one hour, not the two a typical gig visit takes."""
     arrive = max(iv.open_min, block_start + buffer)
-    return arrive <= iv.latest_start_min and arrive + dwell <= min(iv.close_min, block_end)
+    if arrive > iv.latest_start_min:
+        return False
+    return arrive + min(dwell, iv.close_min - arrive) <= block_end
 
 
 def free_blocks_on(availability: tuple[Block, ...], d: date) -> list[Block]:
     return [b for b in availability if b.weekday == d.weekday()]
+
+
+def fits_day(
+    spec: ItemSpec,
+    st: DayStatus,
+    availability: tuple[Block, ...],
+    earliest: int | None = None,
+    buffer: int = TRAVEL_BUFFER_MIN,
+) -> bool:
+    """Does any of your free time on st.day allow a visit? `earliest` is "now" on today."""
+    if st.status not in ("open", "session"):
+        return False
+    for b in free_blocks_on(availability, st.day):
+        start = b.start_min if earliest is None else max(b.start_min, earliest)
+        if start < b.end_min and any(
+            _fits(iv, start, b.end_min, spec.dwell_min, buffer) for iv in st.intervals
+        ):
+            return True
+    return False
 
 
 def chances_left(
@@ -199,25 +227,36 @@ def chances_left(
     horizon_days: int = HORIZON_DAYS,
     buffer: int = TRAVEL_BUFFER_MIN,
 ) -> int:
-    """How many of your free blocks overlap this item's window enough for a real visit."""
+    """How many days you could still go: days whose open hours overlap your free time enough
+    for a real visit. Two free blocks on one day are still one chance: miss the day, lose both."""
     count = 0
+    if now_min is not None:
+        # Last night may still be going: free until 01:00 and a bar open until 02:00.
+        yesterday = day_status(spec, today - DAY)
+        if fits_day(spec, yesterday, availability, now_min + 1440, buffer):
+            count += 1
     for i in range(horizon_days):
         d = today + i * DAY
         if spec.ends_on and d > spec.ends_on:
             break
-        st = day_status(spec, d)
-        if st.status not in ("open", "session"):
-            continue
-        for b in free_blocks_on(availability, d):
-            start = b.start_min
-            if i == 0 and now_min is not None:
-                start = max(start, now_min - buffer)
-            if any(_fits(iv, start, b.end_min, spec.dwell_min, buffer) for iv in st.intervals):
-                count += 1
+        earliest = now_min if i == 0 else None
+        if fits_day(spec, day_status(spec, d), availability, earliest, buffer):
+            count += 1
     return count
 
 
+def still_open_from_last_night(spec: ItemSpec, today: date, now_min: int) -> tuple[Interval, ...]:
+    """Yesterday's intervals that run past midnight and haven't closed yet (e.g. 19:00–02:00)."""
+    st = day_status(spec, today - DAY)
+    if st.status not in ("open", "session"):
+        return ()
+    return tuple(iv for iv in st.intervals if iv.close_min > now_min + 1440)
+
+
 def next_open(spec: ItemSpec, today: date, now_min: int, horizon_days: int = HORIZON_DAYS):
+    late = still_open_from_last_night(spec, today, now_min)
+    if late:
+        return today - DAY, late[0]
     for i in range(horizon_days):
         d = today + i * DAY
         st = day_status(spec, d)
@@ -238,23 +277,25 @@ def outlook(
 ) -> Outlook:
     days_left = (spec.ends_on - today).days if spec.ends_on else None
     today_status = day_status(spec, today)
-    open_now = today_status.status in ("open", "session") and any(
-        iv.open_min <= now_min < iv.close_min for iv in today_status.intervals
-    )
+    late = still_open_from_last_night(spec, today, now_min)
+    open_now = (
+        today_status.status in ("open", "session")
+        and any(iv.open_min <= now_min < iv.close_min for iv in today_status.intervals)
+    ) or any(iv.open_min <= now_min + 1440 < iv.close_min for iv in late)
     nxt = next_open(spec, today, now_min)
     ribbon = days(spec, today, ribbon_days) if ribbon_days else ()
 
     def make(tier: str, chances: int | None) -> Outlook:
         return Outlook(tier, chances, days_left, nxt, open_now, spec.hours_confirmed, ribbon)
 
-    if spec.ends_on and spec.ends_on < today:
+    if spec.ends_on and spec.ends_on < today and not late:
         return make("ended", 0)
     if spec.sessions:
-        upcoming = [s for s in spec.sessions if s.day >= today]
-        if not upcoming:
+        if nxt is None:
+            # No session left within the horizon: either all are behind you, or far ahead.
+            if any(s.day > today + HORIZON_DAYS * DAY for s in spec.sessions):
+                return make("later", None)
             return make("ended", 0)
-        if upcoming[0].day > today + HORIZON_DAYS * DAY:
-            return make("later", None)
         n = chances_left(spec, availability, today, now_min)
         return make("fixed" if n else "conflict", n)
     if spec.permanent or (spec.ends_on is None and spec.dates_known):
@@ -263,6 +304,9 @@ def outlook(
         return make("unknown", None)
     if spec.starts_on and spec.starts_on > today + HORIZON_DAYS * DAY:
         return make("later", None)
+    if spec.ends_on and nxt is None and spec.ends_on <= today + ENDED_WITHIN_DAYS * DAY:
+        # e.g. the last day, after closing time: there is nothing left to go to.
+        return make("ended", 0)
     n = chances_left(spec, availability, today, now_min)
     if n == 0:
         tier = "impossible"

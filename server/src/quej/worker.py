@@ -25,12 +25,15 @@ log = logging.getLogger(__name__)
 
 MAX_ATTEMPTS = 3
 STALE_AFTER = timedelta(minutes=5)
+# Ended items stay in the crate's "Just ended" group this long before moving to history, so
+# something you save after it already ended doesn't vanish within the hour.
+JUST_ENDED_DAYS = 3
 POLL_SECONDS = 5.0
 SWEEP_SECONDS = 3600.0
 
 _CLAIM = text(
     """
-    UPDATE captures SET status = 'processing', attempts = attempts + 1
+    UPDATE captures SET status = 'processing', attempts = attempts + 1, claimed_at = now()
     WHERE id = (
         SELECT id FROM captures
         WHERE status = 'queued' AND attempts < :max_attempts
@@ -66,27 +69,29 @@ def run_one(capture_id: uuid.UUID, settings: Settings) -> None:
 
 
 def recover_stale() -> int:
-    """Captures left 'processing' by a crash go back to the queue."""
+    """Captures left 'processing' by a crash go back to the queue.
+
+    Judged by when they were claimed: an old capture that another process just picked up is
+    still being worked on and must not be processed twice."""
     with session_scope() as db:
-        res = db.execute(
-            update(Capture)
-            .where(Capture.status == "processing", Capture.created_at < utcnow() - STALE_AFTER)
-            .values(status="queued")
-        )
+        stale = or_(Capture.claimed_at.is_(None), Capture.claimed_at < utcnow() - STALE_AFTER)
+        res = db.execute(update(Capture).where(Capture.status == "processing", stale).values(status="queued"))
         db.commit()
         return res.rowcount or 0
 
 
 def sweep_ended(settings: Settings) -> int:
-    """Items whose run has ended and were never visited become 'missed' (kept, out of the way)."""
-    today = time_today(settings)
+    """Items that ended a few days ago and were never visited become 'missed' (kept, out of
+    the way). The grace period also covers saves made after the end: you see "ended" first."""
+    cutoff = time_today(settings) - timedelta(days=JUST_ENDED_DAYS)
     with session_scope() as db:
-        ended = select(Happening.id).where(Happening.ends_on.is_not(None), Happening.ends_on < today)
+        ended = select(Happening.id).where(Happening.ends_on.is_not(None), Happening.ends_on < cutoff)
         res = db.execute(
             update(Intention)
             .where(
                 Intention.happening_id.in_(ended),
-                or_(Intention.state == "active", Intention.state == "inbox", Intention.state == "pencilled"),
+                Intention.state.in_(("active", "inbox", "pencilled")),
+                Intention.created_at < utcnow() - timedelta(days=JUST_ENDED_DAYS),
             )
             .values(state="missed", decided_at=utcnow())
         )

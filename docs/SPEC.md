@@ -186,6 +186,8 @@ stateDiagram-v2
 
 `Missed` and `Dropped` are tracked separately. Dropped is a decision; Missed is a failure of the product (§14).
 
+The nightly sweep marks an item Missed 3 days after its last day, and never one saved in the last 3 days: something you save after it ended stays in **Just ended** long enough for you to see that it did.
+
 ### 5.4 Facts and where they came from
 
 Any attribute that can change (hours, dates, booking status, price) is stored as **fact rows**, not a single column. When sources disagree, the resolver picks the winner in this order:
@@ -200,12 +202,15 @@ Confidence falls with age: a value's confidence is `base × 0.5^(age / half_life
 
 ### 5.5 Urgency: "Chances left"
 
-"Ends in 14 days" is misleading. What matters is **how many of *your* free blocks overlap the window**:
+"Ends in 14 days" is misleading. What matters is **on how many of *your* free days you could actually go**:
 
 ```
-chances_left(i) = number of availability blocks b in the horizon where
-                  overlap(window(i), b) ≥ min_dwell(i) + travel_buffer
+chances_left(i) = number of days d in the horizon with a free block b where
+                  arrive = max(open, b.start + travel_buffer) ≤ latest_entry
+                  and arrive + min(min_dwell(i), close − arrive) ≤ b.end
 ```
+
+A day counts once, however many free blocks it has: two free blocks on Saturday are one chance, not two. Today counts only from now plus travel time. A night that runs past midnight counts on the day it started. A set shorter than `min_dwell` (a 60-minute gig) fits a block that holds the whole set.
 
 - An exhibition ends in 21 days, closes Mondays, and you're free only on weekend afternoons → **6 chances**. Relaxed.
 - A pop-up ends in 9 days and you're only free Saturday → **1 chance**. **Last Call**.
@@ -560,7 +565,7 @@ Results are saved for the next 60 days and recomputed whenever a fact changes. P
 
 ```
 blocks       = availability_blocks(horizon = 60d)
-chances(i)   = |{ b ∈ blocks : overlap(windows(i), b) ≥ min_dwell(i) + 30min }|
+chances(i)   = |{ day(b) : b ∈ blocks, fits(windows(i), b, min_dwell(i), travel = 30min) }|   -- §5.5
 urgency(i)   = 1.0 if chances==1 else 0.6 if chances<=3 else 0.2 if chances<=6 else 0.05
 ```
 
@@ -970,7 +975,7 @@ Each phase is useful on its own.
 | Term | Meaning |
 |---|---|
 | Window | When something can actually be visited, as computed intervals per day |
-| Chances left | How many of your free blocks overlap an item's window |
+| Chances left | On how many of your free days you can still fit an item in |
 | Crate | Your list of saved places and events (intentions) |
 | Season | Spreading items across days over the next few weeks |
 | Set List | The route for one day |

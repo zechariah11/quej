@@ -103,6 +103,7 @@ function verdict(item: ItemDetail, today: string): { head: string; why: string; 
         hot: true,
       };
     case "fixed":
+      if (o.open_now && o.next_open) return { head: "On now", why: `Until ${hhmm(o.next_open.close)}.` };
       return {
         head: o.next_open ? `${relativeDay(o.next_open.date, today)}, ${hhmm(o.next_open.latest_start)}` : "Set time",
         why: "It happens at a set time, and that fits your free time.",
@@ -336,7 +337,7 @@ export function ItemScreen({ id, today, inSplit }: { id: string; today: string; 
             {!o.hours_confirmed ? " (hours not confirmed)" : ""}
           </p>
         ) : null}
-        <Strip days={item.strip} dwell={item.schedule.dwell} />
+        <Strip days={item.strip} />
         <StripLegend />
       </section>
 

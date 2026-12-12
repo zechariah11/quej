@@ -1,15 +1,6 @@
 import { WEEKDAY_LETTERS, day, parseDay, weekdayOf } from "../format";
 import type { StripDay } from "../types";
 
-function fits(d: StripDay, dwell: number): boolean {
-  return d.intervals.some((iv) =>
-    d.free.some((b) => {
-      const arrive = Math.max(iv.open, b.start + 30);
-      return arrive <= iv.latest_start && arrive + dwell <= Math.min(iv.close, b.end);
-    }),
-  );
-}
-
 const STATUS: Record<StripDay["status"], string> = {
   open: "open",
   session: "on",
@@ -19,12 +10,12 @@ const STATUS: Record<StripDay["status"], string> = {
 };
 
 /** Two weeks at a glance: when it's open, and which of those days fit your free time. */
-export function Strip({ days, dwell }: { days: StripDay[]; dwell: number }) {
+export function Strip({ days }: { days: StripDay[] }) {
   return (
     <div className="strip" role="list" aria-label="Next 14 days">
       {days.map((d) => {
         const wd = weekdayOf(d.date);
-        const ok = (d.status === "open" || d.status === "session") && fits(d, dwell);
+        const ok = d.fits;
         const cls = d.status === "open" ? "o" : d.status === "session" ? "s" : d.status === "closed" ? "c" : d.status === "unknown" ? "q" : "";
         return (
           <div

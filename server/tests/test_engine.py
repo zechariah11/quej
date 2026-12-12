@@ -123,3 +123,55 @@ def test_next_open_skips_closed_days():
     s = Schedule(DAILY_11_19.hours, frozenset({0}))
     nxt = engine.next_open(exhibition(date(2026, 12, 31), s), MON, 600)
     assert nxt is not None and nxt[0] == date(2026, 12, 8)
+
+
+# ---- review fixes ------------------------------------------------------------------------------
+
+FRI = date(2026, 12, 11)
+SAT = date(2026, 12, 12)
+
+
+def test_a_short_set_fits_an_evening_you_are_free():
+    # 20:00-21:00 is one hour; a typical gig visit is two, but the set itself is what matters.
+    gig = ItemSpec(FRI, FRI, Schedule(()), 120, sessions=(Slot(FRI, 20 * 60, 21 * 60),))
+    o = engine.outlook(gig, engine.DEFAULT_AVAILABILITY, MON, 600)
+    assert o.tier == "fixed" and o.chances == 1
+
+
+def test_a_show_that_already_happened_tonight_has_ended():
+    gig = ItemSpec(FRI, FRI, Schedule(()), 120, sessions=(Slot(FRI, 20 * 60, 21 * 60),))
+    assert engine.outlook(gig, engine.DEFAULT_AVAILABILITY, FRI, 23 * 60).tier == "ended"
+
+
+def test_the_last_day_after_closing_is_ended_not_impossible():
+    o = engine.outlook(exhibition(SAT), engine.DEFAULT_AVAILABILITY, SAT, 20 * 60)
+    assert o.tier == "ended"
+    # Still impossible (not ended) when the end is far away and the hours never fit.
+    mornings = Schedule((Hours(ALL_DAYS, 8 * 60, 10 * 60),))
+    assert engine.outlook(
+        exhibition(date(2027, 1, 31), mornings), engine.DEFAULT_AVAILABILITY, MON, 600
+    ).tier == ("impossible")
+
+
+def test_today_needs_travel_time_from_now():
+    # Closes 19:00, a 60-minute visit: at 17:45 you'd arrive 18:15, too late for a full visit.
+    assert engine.chances_left(exhibition(SAT), engine.DEFAULT_AVAILABILITY, SAT, now_min=17 * 60 + 45) == 0
+    assert engine.chances_left(exhibition(SAT), engine.DEFAULT_AVAILABILITY, SAT, now_min=17 * 60) == 1
+
+
+def test_a_bar_open_past_midnight_is_open_at_half_past_midnight():
+    bar = ItemSpec(None, None, Schedule((Hours(ALL_DAYS, 19 * 60, 26 * 60),)), 90, permanent=True)
+    o = engine.outlook(bar, engine.DEFAULT_AVAILABILITY, SAT, 30)
+    assert o.open_now and o.next_open is not None and o.next_open[0] == FRI
+    # And last night still counts as a chance when your free time runs late too.
+    late = (Block(4, 19 * 60, 27 * 60),)
+    party = ItemSpec(FRI, FRI, Schedule((Hours(ALL_DAYS, 22 * 60, 28 * 60),)), 120)
+    assert engine.chances_left(party, late, SAT, now_min=30) == 1
+    assert engine.outlook(party, late, SAT, 30).tier == "last_call"
+
+
+def test_two_free_blocks_on_one_day_are_one_chance():
+    lunch_and_evening = (Block(5, 11 * 60, 14 * 60), Block(5, 18 * 60, 23 * 60))
+    spec = exhibition(SAT, Schedule((Hours(ALL_DAYS, 10 * 60, 21 * 60),)))
+    o = engine.outlook(spec, lunch_and_evening, SAT, 9 * 60)
+    assert (o.tier, o.chances) == ("last_call", 1)

@@ -100,8 +100,10 @@ export function urgencyLine(o: Outlook, item: Pick<ItemSummary, "ends_on" | "sta
     case "impossible":
       return `Doesn't fit your free time${ends}`;
     case "fixed":
+      if (o.open_now && o.next_open) return `On now · until ${hhmm(o.next_open.close)}`;
       return o.next_open ? `${relativeDay(o.next_open.date, today)} · ${hhmm(o.next_open.latest_start)}` : "Fixed time";
     case "conflict":
+      if (o.open_now && o.next_open) return `On now · until ${hhmm(o.next_open.close)}`;
       return o.next_open
         ? `${relativeDay(o.next_open.date, today)} · ${hhmm(o.next_open.latest_start)} — clashes with your time`
         : "Clashes with your free time";

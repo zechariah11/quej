@@ -44,7 +44,9 @@ addresses from general knowledge. If something is not written, use null (or an e
 English, as written) in the matching *_quote field. Quotes are checked against your values.
 - Dates: write ISO dates (YYYY-MM-DD). When the year is not written, choose the year that \
 makes any written weekday match; otherwise the next occurrence on or after a month before \
-today. Keep run dates (기간/일시) separate from ticket-opening dates (티켓 오픈/예매).
+today. Keep run dates (기간/일시) separate from ticket-opening dates (티켓 오픈/예매). \
+A one-day event has end_date equal to start_date; leave end_date null only when the material \
+gives a start and no end (e.g. "12.20 OPEN"). "~12.27" or "12.27까지" is an end_date with no start_date.
 - Times: 24-hour HH:MM as written. A closing time after midnight stays as written (e.g. 02:00).
 - weekdays and closed_weekdays use 0=Monday … 6=Sunday. Hours that apply every day list all 7.
 - kind is "happening" for anything with dates (exhibition, pop-up, gig, DJ set, listening \

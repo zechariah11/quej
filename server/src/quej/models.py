@@ -253,6 +253,8 @@ class Capture(TimestampMixin, Base):
     link_meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
     extraction: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
     venue_candidates: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, default=list, nullable=False)
+    # When a worker last claimed it; a crash leaves it 'processing' and this says how long ago.
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     intention_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("intentions.id", ondelete="SET NULL"))
 

@@ -785,6 +785,17 @@ _LABEL_LINE = re.compile(
 )
 
 
+def label_kind(text: str) -> str | None:
+    """A post that leads with a tag like [전시] or <공연> is announcing that kind of happening,
+    whatever place words appear further down."""
+    first = next((ln for ln in text.split("\n") if ln.strip()), "")
+    m = _LEADING_LABEL.match(_EMOJI.sub("", first))
+    if not m:
+        return None
+    low = m.group(0).lower()
+    return next((k for k, ws in KIND_KEYWORDS.items() if _score(low, ws)), None)
+
+
 def _strip_title(line: str) -> str:
     stripped = _HASHTAG.sub("", _HANDLE.sub("", line))
     stripped = _EMOJI.sub("", stripped)
@@ -879,6 +890,8 @@ def read_text(text: str, ref: date) -> dict[str, Any]:
     booking_open, work = parse_booking_open(work, ref)
     times, _ = parse_hours(mask_dates(work))
     kind_guess, category_guess = guess_kind(src)
+    tagged = label_kind(src)
+    kind_guess = tagged or kind_guess
 
     sessions: list[Session] = []
     if kind_guess in ("gig", "dj_set", "listening_session"):
@@ -904,7 +917,12 @@ def read_text(text: str, ref: date) -> dict[str, Any]:
     venue = parse_venue(src)
     hours = finalize_hours(times)
 
-    is_happening = dates is not None or bool(sessions) or (kind_guess is not None and category_guess is None)
+    is_happening = (
+        dates is not None
+        or bool(sessions)
+        or tagged is not None
+        or (kind_guess is not None and category_guess is None)
+    )
     kind = "happening" if is_happening else "place"
     if is_happening and kind_guess is None:
         kind_guess = "other"

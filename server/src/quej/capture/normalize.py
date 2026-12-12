@@ -90,6 +90,25 @@ def _same_hours(a: list[dict[str, Any]], b: list[dict[str, Any]]) -> bool:
     return bool(a) and key(a) == key(b)
 
 
+ONE_NIGHT_KINDS = ("gig", "dj_set", "listening_session")
+
+
+def _dates_with_sessions(
+    dates: dict[str, Any] | None, sessions: list[dict[str, Any]], kind: str | None
+) -> dict[str, Any] | None:
+    """Make the run dates agree with timed sessions, so the item can end and be swept."""
+    if sessions:
+        days = sorted(s["date"] for s in sessions)
+        if not dates or not (dates.get("start") or dates.get("end")):
+            return {"start": days[0], "end": days[-1], "quote": sessions[0].get("quote"),
+                    "confidence": 0.8, "conflict": False}  # fmt: skip
+        if dates.get("start") and not dates.get("end"):
+            return {**dates, "end": max(days[-1], dates["start"])}
+    elif dates and dates.get("start") and not dates.get("end") and kind in ONE_NIGHT_KINDS:
+        return {**dates, "end": dates["start"]}  # a gig on a date is that night only
+    return dates
+
+
 def merge(det: dict[str, Any], ai: dict[str, Any] | None, ref: date) -> dict[str, Any]:
     if not ai:
         out = dict(det)
@@ -133,6 +152,8 @@ def merge(det: dict[str, Any], ai: dict[str, Any] | None, ref: date) -> dict[str
         if check and (check.start, check.end) != (None, None):
             c_start = check.start.isoformat() if check.start else None
             c_end = check.end.isoformat() if check.end else None
+            if a_start and not a_end and c_start == a_start and c_end == a_start:
+                a_end = a_start  # a one-day event read as "starts on" only
             if (c_start, c_end) == (a_start, a_end) or (c_start == a_start and c_end == a_end):
                 dates = {
                     "start": a_start,
@@ -194,6 +215,7 @@ def merge(det: dict[str, Any], ai: dict[str, Any] | None, ref: date) -> dict[str
             en += 1440
         sessions.append({"date": d, "start": st, "end": en, "quote": _clean_str(s.get("quote"))})
     out["sessions"] = sessions or det.get("sessions", [])
+    out["dates"] = _dates_with_sessions(out["dates"], out["sessions"], out.get("happening_type"))
 
     # ---- booking & price
     mode = ai.get("booking_mode")

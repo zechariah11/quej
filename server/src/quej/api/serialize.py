@@ -161,17 +161,24 @@ def schedule_json(intention: Intention, spec: engine.ItemSpec) -> dict[str, Any]
 
 
 def strip_json(
-    spec: engine.ItemSpec, availability: tuple[engine.Block, ...], today: date, n: int
+    spec: engine.ItemSpec,
+    availability: tuple[engine.Block, ...],
+    today: date,
+    n: int,
+    now_min: int | None = None,
 ) -> list[dict]:
     out = []
     for st in engine.days(spec, today, n):
         blocks = engine.free_blocks_on(availability, st.day)
+        earliest = now_min if st.day == today else None
         out.append(
             {
                 "date": st.day.isoformat(),
                 "status": st.status,
                 "intervals": [interval_json(iv) for iv in st.intervals],
                 "free": [{"start": b.start_min, "end": b.end_min} for b in blocks],
+                # Same rule as the chance count, so the dots and the number always agree.
+                "fits": engine.fits_day(spec, st, availability, earliest),
                 "holiday": holiday_name(st.day),
             }
         )
@@ -284,7 +291,7 @@ def detail(
                 for s in sorted(spec.sessions, key=lambda s: (s.day, s.start_min))
             ],
             "schedule": schedule_json(intention, spec),
-            "strip": strip_json(spec, availability, today, 14),
+            "strip": strip_json(spec, availability, today, 14, now_min),
             "facts": latest_facts(db, intention),
             "captures": [capture_json(c) for c in intention.captures],
             "maps": map_links(p),

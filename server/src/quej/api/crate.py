@@ -19,7 +19,7 @@ from ..models import Capture, Fact, Happening, HoursRule, Intention, Place, utcn
 from ..security.auth import Principal, require_user
 from ..windows import engine
 from ..windows.defaults import HAPPENING_KINDS
-from ..windows.spec import availability_from, local_now
+from ..windows.spec import availability_from, local_now, session_datetimes
 from . import serialize
 from .common import own_intention
 
@@ -237,6 +237,37 @@ def _user_fact(db: Session, etype: str, eid: uuid.UUID, field: str, value: Any) 
     db.add(Fact(entity_type=etype, entity_id=eid, field=field, value=value, source="user", confidence=1.0))
 
 
+def _place_shared(db: Session, place: Place, it: Intention, h: Happening | None) -> bool:
+    """Is this place also the venue of another save? Then renaming it would move that one too."""
+    other_it = db.scalar(
+        select(Intention.id).where(Intention.place_id == place.id, Intention.id != it.id).limit(1)
+    )
+    q = select(Happening.id).where(Happening.place_id == place.id)
+    if h is not None:
+        q = q.where(Happening.id != h.id)
+    return other_it is not None or db.scalar(q.limit(1)) is not None
+
+
+def _redate_sessions(h: Happening, start: date | None, end: date | None, tz: ZoneInfo) -> None:
+    """Timed sessions decide when a gig is on, so a date correction has to move them too."""
+    if not h.sessions or not (start or end):
+        return
+    lo, hi = start or end, end or start
+    assert lo is not None and hi is not None
+    local = [(s, s.starts_at.astimezone(tz)) for s in h.sessions]
+    inside = [s for s, t in local if lo <= t.date() <= hi]
+    if len(inside) == len(local):
+        return
+    if lo == hi and not inside:
+        # One night, moved to another day: keep the times.
+        for s, t in local:
+            start_min = t.hour * 60 + t.minute
+            end_min = start_min + int((s.ends_at - s.starts_at).total_seconds() // 60) if s.ends_at else None
+            s.starts_at, s.ends_at = session_datetimes(lo, start_min, end_min, tz)
+        return
+    h.sessions = inside
+
+
 @router.put("/intentions/{intention_id}/details")
 def put_details(
     intention_id: uuid.UUID,
@@ -252,8 +283,8 @@ def put_details(
     reasons = set(it.review_reasons)
 
     if "venue_name" in sent and body.venue_name:
-        if place is None or place.kakao_id:
-            # Don't rename a map-matched place; attach a new, unmatched one instead.
+        if place is None or place.kakao_id or _place_shared(db, place, it, h):
+            # Don't rename a map-matched place or one another save uses; attach a new one instead.
             place = Place(
                 name=body.venue_name.strip(), category=(place.category if place else "other"), attrs={}
             )
@@ -283,6 +314,7 @@ def put_details(
             h.kind = body.kind
         if body.clear_dates:
             h.starts_on = h.ends_on = None
+            h.sessions = []  # sessions would keep showing the old dates
         if {"starts_on", "ends_on"} & sent:
             start = body.starts_on if "starts_on" in sent else h.starts_on
             end = body.ends_on if "ends_on" in sent else h.ends_on
@@ -291,6 +323,7 @@ def put_details(
                     status.HTTP_422_UNPROCESSABLE_CONTENT, "The end date is before the start date."
                 )
             h.starts_on, h.ends_on = start, end
+            _redate_sessions(h, start, end, ZoneInfo(settings.timezone))
             _user_fact(db, "happening", h.id, "dates", {"start": start and start.isoformat(),
                                                         "end": end and end.isoformat()})  # fmt: skip
             reasons.discard("dates_unknown")
@@ -327,8 +360,9 @@ def put_details(
         db.flush()
         it.place_id = place.id
 
-    # Hours and closures belong to the event if it has its own, else to the place.
-    owner_is_event = h is not None and (h.own_hours or place is None)
+    # Hours and closures you set on an event are that event's: the venue's own hours (and every
+    # other event there) stay as they are. On a plain place they are the place's.
+    owner_is_event = h is not None
     if "hours" in sent and body.hours is not None:
         rules = [
             HoursRule(

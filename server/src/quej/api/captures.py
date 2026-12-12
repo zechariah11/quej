@@ -20,7 +20,7 @@ from ..capture.links import classify
 from ..capture.pipeline import place_from_candidate, resolve_place
 from ..config import Settings, get_settings
 from ..db import get_db
-from ..models import Capture, CaptureAsset, Intention
+from ..models import Capture, CaptureAsset, HoursRule, Intention, Place
 from ..places.match import Candidate
 from ..security import ratelimit
 from ..security.auth import SCOPE_CAPTURE, Principal, require_scope, require_user
@@ -278,6 +278,9 @@ def answer_venue(
     else:
         place = resolve_place(db, {**(cap.extraction or {}), "place_category": None}, None, [classify(cap.url)] if cap.url else [], {})  # fmt: skip
     if place is not None:
+        old = it.place or (it.happening.place if it.happening else None)
+        if old is not None and old.id != place.id:
+            _carry_hours(db, old, place)
         it.place_id = place.id
         if it.happening is not None:
             it.happening.place_id = place.id
@@ -288,6 +291,28 @@ def answer_venue(
         it.state = "active"
     db.commit()
     return {"intention_id": str(it.id), "place": place.name if place else None}
+
+
+def _carry_hours(db: Session, src: Place, dst: Place) -> None:
+    """Hours read from the post were stored on the provisional place; the place you picked
+    gets them unless it already has hours of its own."""
+    if dst.hours or not src.hours or src.kakao_id:
+        return
+    dst.hours = [
+        HoursRule(
+            weekdays=list(r.weekdays),
+            open_min=r.open_min,
+            close_min=r.close_min,
+            last_entry_min=r.last_entry_min,
+            break_start_min=r.break_start_min,
+            break_end_min=r.break_end_min,
+        )  # fmt: skip
+        for r in src.hours
+    ]
+    if not dst.closed_weekdays:
+        dst.closed_weekdays = list(src.closed_weekdays)
+    if dst.holiday_policy == "ignore":
+        dst.holiday_policy = src.holiday_policy
 
 
 def _candidate(d: dict[str, Any]) -> Candidate:

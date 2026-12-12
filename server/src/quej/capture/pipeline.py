@@ -7,6 +7,7 @@ import re
 import uuid
 from datetime import date, datetime
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -261,20 +262,143 @@ def resolve_place(db: Session, ext: dict[str, Any], match: MatchResult | None, i
     return place
 
 
+OPEN_STATES = ("inbox", "active", "pencilled", "planned")
+_TRACKING = re.compile(r"^(?:utm_.*|igsh|igshid|fbclid|gclid|si|s|t|ref|ref_src|mibextid)$", re.I)
+_SOCIAL = ("instagram_post", "instagram_profile", "x_post", "x_profile")
+
+
+def canonical_url(url: str) -> str:
+    """The same post shared twice differs only in tracking parameters (?igsh=…, ?utm_…)."""
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return url.strip()
+    host = (parts.hostname or "").lower().removeprefix("www.").removeprefix("m.")
+    if links.classify(url).kind in _SOCIAL:
+        query = ""  # a post is its path; every query parameter is tracking
+    else:
+        query = urlencode([(k, v) for k, v in parse_qsl(parts.query) if not _TRACKING.match(k)])
+    return urlunsplit(("https", host, parts.path.rstrip("/") or "/", query, ""))
+
+
+def _same_link(db: Session, cap: Capture) -> Intention | None:
+    """An open item saved from the very same link earlier."""
+    if not cap.url:
+        return None
+    key = canonical_url(cap.url)
+    earlier = db.scalars(
+        select(Capture)
+        .where(
+            Capture.user_id == cap.user_id,
+            Capture.id != cap.id,
+            Capture.url.is_not(None),
+            Capture.intention_id.is_not(None),
+        )  # fmt: skip
+        .order_by(Capture.created_at.desc())
+        .limit(500)
+    )
+    for c in earlier:
+        if canonical_url(c.url or "") == key:
+            it = db.get(Intention, c.intention_id)
+            if it is not None and it.state in OPEN_STATES:
+                return it
+    return None
+
+
+def _overlaps(h: Happening, start: date | None, end: date | None) -> bool:
+    a0, a1 = h.starts_on or h.ends_on, h.ends_on or h.starts_on
+    b0, b1 = start or end, end or start
+    assert a0 and a1 and b0 and b1
+    return b0 <= a1 and b1 >= a0
+
+
 def _find_duplicate(db: Session, user: User, title: str, place: Place | None, start: date | None,
                     end: date | None) -> Intention | None:  # fmt: skip
+    """The same event saved again (another account's post, a second screenshot).
+
+    Titles must match closely and the place must be the same. When both have dates they must
+    overlap; when either has none, only an identical title counts, so "빛의 정원" and
+    "빛의 정원 2부" stay apart."""
     q = select(Intention).where(Intention.user_id == user.id, Intention.happening_id.is_not(None),
-                                Intention.state.in_(("inbox", "active", "pencilled", "planned")))  # fmt: skip
+                                Intention.state.in_(OPEN_STATES))  # fmt: skip
     for it in db.scalars(q):
         h = it.happening
-        if h is None or name_similarity(h.title, title) < 0.85:
+        if h is None or (h.place_id or None) != (place.id if place else None):
             continue
-        if (h.place_id or None) != (place.id if place else None):
+        if name_similarity(h.title, title) < 0.85:
             continue
-        if start and h.starts_on and h.ends_on and not (start <= h.ends_on and (end or start) >= h.starts_on):
-            continue
-        return it
+        if (h.starts_on or h.ends_on) and (start or end):
+            if _overlaps(h, start, end):
+                return it
+        elif normalize_name(h.title) == normalize_name(title):
+            return it
     return None
+
+
+def _set_by_user(db: Session, entity: str, entity_id: uuid.UUID, field: str) -> bool:
+    """You corrected this yourself: a later capture must not overwrite it."""
+    return (
+        db.scalar(
+            select(Fact.id)
+            .where(
+                Fact.entity_type == entity,
+                Fact.entity_id == entity_id,
+                Fact.field == field,
+                Fact.source == "user",
+            )  # fmt: skip
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def _add_sessions(h: Happening, sessions: list[dict[str, Any]], tz: ZoneInfo) -> None:
+    for s in sessions:
+        st, en = session_datetimes(date.fromisoformat(s["date"]), s["start"], s.get("end"), tz)
+        h.sessions.append(EventSession(starts_at=st, ends_at=en))
+
+
+def _fill_gaps(db: Session, it: Intention, ext: dict[str, Any], place: Place | None, tz: ZoneInfo,
+               source: str, ref: str) -> None:  # fmt: skip
+    """A second save of something you already have: keep what's there, add what was missing.
+
+    The usual case is a teaser saved first ("coming soon") and the announcement later."""
+    h = it.happening
+    reasons = set(it.review_reasons)
+    if h is not None:
+        dates = ext.get("dates") or {}
+        start = date.fromisoformat(dates["start"]) if dates.get("start") else None
+        end = date.fromisoformat(dates["end"]) if dates.get("end") else None
+        no_dates = h.starts_on is None and h.ends_on is None and not h.sessions
+        if no_dates and (start or end) and not _set_by_user(db, "happening", h.id, "dates"):
+            h.starts_on, h.ends_on = start, end
+            _fact(db, "happening", h.id, "dates", {"start": dates.get("start"), "end": dates.get("end")}, source,
+                  ref, dates.get("quote"), dates.get("confidence", 0.7))  # fmt: skip
+            reasons.discard("dates_unknown")
+            if dates.get("conflict") or dates.get("confidence", 1) < 0.7:
+                reasons.add("check_dates")
+        if not h.sessions and ext.get("sessions") and not _set_by_user(db, "happening", h.id, "dates"):
+            _add_sessions(h, ext["sessions"], tz)
+            reasons.discard("dates_unknown")
+        if not h.own_hours and ext.get("hours") and not _set_by_user(db, "happening", h.id, "hours"):
+            h.own_hours = True
+            h.hours = _hours_rules(ext["hours"], happening_id=h.id)
+            _fact(db, "happening", h.id, "hours", ext["hours"], source, ref, ext.get("hours_quote"),
+                  ext.get("hours_confidence", 0.7))  # fmt: skip
+        for f in ("booking", "price"):
+            new = ext.get(f) or {}
+            if new.get("quote") and not (getattr(h, f) or {}).get("quote"):
+                setattr(h, f, new)
+                _fact(db, "happening", h.id, f, new, source, ref, new["quote"], 0.85)
+        if h.place_id is None and place is not None:
+            h.place_id = place.id
+    if it.place_id is None and place is not None:
+        it.place_id = place.id
+        reasons.discard("needs_details")
+    it.review_reasons = [r for r in [*it.review_reasons, *sorted(reasons)] if r in reasons]
+    it.review_reasons = list(dict.fromkeys(it.review_reasons))
+    if not it.review_reasons and it.state == "inbox":
+        it.state = "active"
 
 
 def apply_extraction(db: Session, cap: Capture, ext: dict[str, Any], match: MatchResult | None,
@@ -285,6 +409,11 @@ def apply_extraction(db: Session, cap: Capture, ext: dict[str, Any], match: Matc
     source = "ai" if ext.get("ai_used") else "text"
     ref = f"capture:{cap.id}"
     place = resolve_place(db, ext, match, infos, meta)
+    same = _same_link(db, cap)
+    if same is not None:
+        _fill_gaps(db, same, ext, place, tz, source, ref)
+        cap.intention_id = same.id
+        return same
     if place and match and match.best:
         _fact(
             db, "place", place.id, "venue", place.name, "kakao", match.best.source_id, None, match.best.score
@@ -301,8 +430,10 @@ def apply_extraction(db: Session, cap: Capture, ext: dict[str, Any], match: Matc
         kind = ext.get("happening_type") or "other"
         title = title_val or (f"{KIND_LABELS.get(kind, 'Event')} at {place.name}" if place else None)
         title = title or KIND_LABELS.get(kind, "Event")
-        dup = _find_duplicate(db, user, title, place, start, end)
+        # Only a title read from the post identifies an event; "Gig" or "Gig at X" doesn't.
+        dup = _find_duplicate(db, user, title, place, start, end) if title_val else None
         if dup is not None:
+            _fill_gaps(db, dup, ext, place, tz, source, ref)
             cap.intention_id = dup.id
             return dup
         h = Happening(
@@ -324,9 +455,7 @@ def apply_extraction(db: Session, cap: Capture, ext: dict[str, Any], match: Matc
         db.add(h)
         db.flush()
         h.hours = _hours_rules(ext.get("hours") or [], happening_id=h.id)
-        for s in ext.get("sessions") or []:
-            st, en = session_datetimes(date.fromisoformat(s["date"]), s["start"], s.get("end"), tz)
-            h.sessions.append(EventSession(starts_at=st, ends_at=en))
+        _add_sessions(h, ext.get("sessions") or [], tz)
         if dates:
             _fact(db, "happening", h.id, "dates", {"start": dates.get("start"), "end": dates.get("end")}, source,
                   ref, dates.get("quote"), dates.get("confidence", 0.7))  # fmt: skip
@@ -355,11 +484,13 @@ def apply_extraction(db: Session, cap: Capture, ext: dict[str, Any], match: Matc
                     Intention.state.in_(("inbox", "active", "pencilled", "planned")),
                 )
             )
-            if ext.get("hours"):
+            if ext.get("hours") and not _set_by_user(db, "place", place.id, "hours"):
                 place.hours = _hours_rules(ext["hours"], place_id=place.id)
                 _fact(db, "place", place.id, "hours", ext["hours"], source, ref, ext.get("hours_quote"),
                       ext.get("hours_confidence", 0.7))  # fmt: skip
-            if closed.get("weekdays") or closed.get("open_daily"):
+            if (closed.get("weekdays") or closed.get("open_daily")) and not _set_by_user(
+                db, "place", place.id, "closed"
+            ):
                 place.closed_weekdays = list(closed.get("weekdays") or [])
                 place.holiday_policy = closed.get("holiday_policy") or place.holiday_policy
                 _fact(db, "place", place.id, "closed", closed, source, ref, closed.get("quote"), 0.85)

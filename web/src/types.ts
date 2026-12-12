@@ -99,6 +99,8 @@ export interface StripDay {
   status: "out" | "closed" | "open" | "session" | "unknown";
   intervals: IntervalJson[];
   free: { start: number; end: number }[];
+  /** A visit fits your free time that day (computed by the server, same rule as chances). */
+  fits: boolean;
   holiday: string | null;
 }
 
